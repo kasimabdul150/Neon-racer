@@ -1,0 +1,219 @@
+<!DOCTYPE html><html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Neon Racer</title>
+  <style>
+    body {
+      margin: 0;
+      background: radial-gradient(circle at top, #0f2027, #000);
+      overflow: hidden;
+      font-family: Arial, sans-serif;
+      color: white;
+    }
+    #ui {
+      position: absolute;
+      top: 10px;
+      left: 10px;
+      font-size: 16px;
+      z-index: 10;
+    }
+    canvas {
+      display: block;
+    }
+  </style>
+</head>
+<body>
+  <div id="controls" style="position:fixed;bottom:20px;width:100%;display:flex;justify-content:space-between;padding:0 20px;z-index:20;">
+    <button id="leftBtn" style="width:80px;height:80px;border-radius:50%;font-size:24px;">⬅️</button>
+    <button id="rightBtn" style="width:80px;height:80px;border-radius:50%;font-size:24px;">➡️</button>
+  </div>
+  <div id="ui">
+    Speed: <span id="speed">0</span> km/h | Score: <span id="score">0</span>
+    <div id="gameover" style="display:none;margin-top:10px;color:#ff4c4c;font-size:22px;">GAME OVER<br/>Reload to Play Again</div>
+  </div>
+  <canvas id="game"></canvas>
+  <script>
+    // SOUND SETUP
+    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+    const audioCtx = new AudioContextClass();
+    let engineOsc = null;function startEngineSound() {
+  if (engineOsc) return;
+  engineOsc = audioCtx.createOscillator();
+  engineOsc.type = 'sawtooth';
+  engineOsc.frequency.value = 120;
+  const gain = audioCtx.createGain();
+  gain.gain.value = 0.05;
+  engineOsc.connect(gain).connect(audioCtx.destination);
+  engineOsc.start();
+}
+
+function stopEngineSound() {
+  if (!engineOsc) return;
+  engineOsc.stop();
+  engineOsc = null;
+}
+
+function crashSound() {
+  const osc = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+  osc.type = 'square';
+  osc.frequency.setValueAtTime(300, audioCtx.currentTime);
+  osc.frequency.exponentialRampToValueAtTime(60, audioCtx.currentTime + 0.4);
+  gain.gain.setValueAtTime(0.2, audioCtx.currentTime);
+  gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.4);
+  osc.connect(gain).connect(audioCtx.destination);
+  osc.start();
+  osc.stop(audioCtx.currentTime + 0.4);
+}
+
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+const speedText = document.getElementById("speed");
+const scoreText = document.getElementById("score");
+const gameOverText = document.getElementById("gameover");
+let gameOver = false;
+
+function resize() {
+  canvas.width = window.innerWidth;
+  canvas.height = window.innerHeight;
+}
+window.addEventListener("resize", resize);
+resize();
+
+// Player car
+const car = {
+  x: canvas.width / 2,
+  y: canvas.height * 0.75,
+  width: 40,
+  height: 80,
+  speed: 0,
+  maxSpeed: 20
+};
+
+const keys = {};
+const leftBtn = document.getElementById("leftBtn");
+const rightBtn = document.getElementById("rightBtn");
+
+leftBtn.addEventListener("touchstart",()=>keys["ArrowLeft"]=true);
+leftBtn.addEventListener("touchend",()=>keys["ArrowLeft"]=false);
+rightBtn.addEventListener("touchstart",()=>keys["ArrowRight"]=true);
+rightBtn.addEventListener("touchend",()=>keys["ArrowRight"]=false);
+window.addEventListener("keydown", e => (keys[e.key] = true));
+window.addEventListener("keyup", e => (keys[e.key] = false));
+
+// Road lines
+const lines = [];
+for (let i = 0; i < 20; i++) {
+  lines.push({ y: i * 100 });
+}
+
+// Enemy cars
+const enemies = [];
+function spawnEnemy() {
+  enemies.push({
+    x: 120 + Math.random() * (canvas.width - 240),
+    y: -100,
+    speed: 5 + Math.random() * 5
+  });
+}
+setInterval(spawnEnemy, 1500);
+
+let score = 0;
+
+function update() {
+  if (gameOver) return;
+
+  // Speed control
+  if (keys["ArrowUp"]) {
+    car.speed = Math.min(car.speed + 0.3, car.maxSpeed);
+    startEngineSound();
+    if (engineOsc) engineOsc.frequency.value = 120 + car.speed * 15;
+  } else {
+    car.speed = Math.max(car.speed - 0.2, 0);
+    if (car.speed === 0) stopEngineSound();
+  }
+
+  if (keys["ArrowLeft"]) car.x -= 6;
+  if (keys["ArrowRight"]) car.x += 6;
+
+  car.x = Math.max(100, Math.min(canvas.width - 100, car.x));
+
+  lines.forEach(l => {
+    l.y += car.speed * 2;
+    if (l.y > canvas.height) l.y = -100;
+  });
+
+  enemies.forEach(e => {
+    e.y += e.speed + car.speed;
+
+    // Collision detection
+    if (Math.abs(e.x - car.x) < 35 && Math.abs(e.y - car.y) < 60) {
+      gameOver = true;
+      gameOverText.style.display = "block";
+      stopEngineSound();
+      crashSound();
+    }
+  });
+
+  // Remove off-screen enemies
+  for (let i = enemies.length - 1; i >= 0; i--) {
+    if (enemies[i].y > canvas.height + 100) {
+      enemies.splice(i, 1);
+      score += 10;
+    }
+  }
+
+  speedText.textContent = Math.floor(car.speed * 15);
+  scoreText.textContent = score;
+}
+
+function drawRoad() {
+  ctx.fillStyle = "#111";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  // Neon side glow
+  ctx.fillStyle = "#0ff";
+  ctx.globalAlpha = 0.15;
+  ctx.fillRect(80, 0, 10, canvas.height);
+  ctx.fillRect(canvas.width - 90, 0, 10, canvas.height);
+  ctx.globalAlpha = 1;
+
+  // Center lines
+  ctx.fillStyle = "#0ff";
+  lines.forEach(l => {
+    ctx.fillRect(canvas.width / 2 - 5, l.y, 10, 60);
+  });
+}
+
+function drawCar() {
+  ctx.save();
+  ctx.translate(car.x, car.y);
+
+  // Glow
+  ctx.shadowColor = "#00ffff";
+  ctx.shadowBlur = 20;
+
+  ctx.fillStyle = "#ff004c";
+  ctx.fillRect(-car.width / 2, -car.height / 2, car.width, car.height);
+
+  // Headlights
+  ctx.shadowBlur = 0;
+  ctx.fillStyle = "#fff";
+  ctx.fillRect(-car.width / 2, -car.height / 2, 8, 12);
+  ctx.fillRect(car.width / 2 - 8, -car.height / 2, 8, 12);
+
+  ctx.restore();
+}
+
+function loop() {
+  update();
+  drawRoad();
+  drawCar();
+  requestAnimationFrame(loop);
+}
+
+loop();
+
+  </script>
+</body>
+</html>
